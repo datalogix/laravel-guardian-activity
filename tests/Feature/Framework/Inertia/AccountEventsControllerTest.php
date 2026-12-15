@@ -63,7 +63,7 @@ test('without a page to change the password there is no link', function () {
 });
 
 test('a user outside the database has no events', function () {
-    $this->actingAs(new GenericUser(['id' => 1]));
+    $this->actingAs(new GenericUser(['id' => 1, 'password' => '']));
 
     $this->assertInertiaPage($this->inertiaGet('/account/activity'), 'Guardian/AccountEvents', [
         'events' => [],
