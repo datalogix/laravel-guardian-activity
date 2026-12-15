@@ -73,7 +73,7 @@ test('the page shows fifty and where the next ones start', function () {
     $next = app(ActivityLog::class)->page($user)['next'];
 
     $this->get('/account/activity')->assertOk()->assertSee("next: {$next}");
-});
+})->group('livewire');
 
 test('loading more keeps the events shown', function () {
     $user = userWithEvents(51);

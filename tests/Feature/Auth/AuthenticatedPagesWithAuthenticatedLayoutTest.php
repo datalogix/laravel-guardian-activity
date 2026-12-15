@@ -7,6 +7,8 @@ use Datalogix\GuardianActivity\ActivityPlugin;
 
 use function Orchestra\Testbench\Pest\defineEnvironment;
 
+pest()->group('livewire');
+
 defineEnvironment(function () {
     $this->withFortresses(fn (): array => [Fortress::make()->basic()->plugin(ActivityPlugin::make())->authenticatedLayout('guardian-tests::app.authenticated')]);
 });
