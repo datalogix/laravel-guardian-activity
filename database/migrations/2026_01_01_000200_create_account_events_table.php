@@ -1,5 +1,6 @@
 <?php
 
+use Datalogix\Guardian\Support\Database\GuardianTables;
 use Datalogix\GuardianActivity\Support\Auth\ActivityLog;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
@@ -17,20 +18,11 @@ return new class extends Migration
         $schema = Schema::connection($this->getConnection());
         $tableName = app(ActivityLog::class)->table();
 
-        if ($schema->hasTable($tableName)) {
-            $expected = ['fortress_id', 'authenticatable_type', 'authenticatable_id', 'type', 'ip_address', 'user_agent', 'details', 'created_at'];
-
-            if (! $schema->hasColumns($tableName, $expected)) {
-                throw new RuntimeException(
-                    "A [{$tableName}] table already exists but is missing columns Guardian expects. ".
-                    'Rename or drop the pre-existing table so this migration can create its own.'
-                );
-            }
-
+        if (GuardianTables::isAlreadyCreated($schema, $tableName, ['fortress_id', 'authenticatable_type', 'authenticatable_id', 'type', 'ip_address', 'user_agent', 'location', 'details', 'created_at'])) {
             return;
         }
 
-        $schema->create($tableName, function (Blueprint $table) {
+        $schema->create($tableName, function (Blueprint $table): void {
             $table->id();
             $table->string('fortress_id', 20);
             // A string: the keys of the user may be UUIDs or ULIDs, not only integers.
@@ -40,6 +32,7 @@ return new class extends Migration
             $table->string('type', 40);
             $table->string('ip_address', 45)->nullable();
             $table->text('user_agent')->nullable();
+            $table->string('location', 120)->nullable();
             $table->text('details')->nullable();
             $table->timestamp('created_at')->nullable()->index();
         });

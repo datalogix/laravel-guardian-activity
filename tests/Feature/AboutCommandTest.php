@@ -4,27 +4,23 @@ namespace Datalogix\GuardianActivity\Tests\Feature;
 
 use Datalogix\Guardian\Fortress;
 use Datalogix\GuardianActivity\ActivityPlugin;
-use Datalogix\GuardianActivity\Tests\TestCase;
 use Illuminate\Support\Facades\Artisan;
 
-class AboutCommandTest extends TestCase
-{
-    protected function fortresses(): array
-    {
-        return [
-            Fortress::make()->basic()->default(),
-            Fortress::make()->admin()->plugin(ActivityPlugin::make()),
-        ];
-    }
+use function Orchestra\Testbench\Pest\defineEnvironment;
 
-    public function test_about_lists_the_plugin_and_its_page(): void
-    {
-        Artisan::call('about', ['--only' => 'guardian', '--json' => true]);
-        $about = json_decode(Artisan::output(), true)['guardian'];
+defineEnvironment(function () {
+    $this->withFortresses(fn (): array => [
+        Fortress::make()->basic()->default(),
+        Fortress::make()->admin()->plugin(ActivityPlugin::make()),
+    ]);
+});
 
-        $this->assertSame('activity', $about['fortress_admin_plugins']);
-        $this->assertStringContainsString('account-events', $about['fortress_admin_features']);
-        $this->assertStringNotContainsString('account-events', $about['fortress_default_features']);
-        $this->assertSame('scheduled daily', $about['pruning']);
-    }
-}
+test('about lists the plugin and its page', function () {
+    Artisan::call('about', ['--only' => 'guardian', '--json' => true]);
+    $about = json_decode(Artisan::output(), true)['guardian'];
+
+    expect($about['fortress_admin_plugins'])->toBe('activity');
+    expect($about['fortress_admin_features'])->toContain('account-events');
+    expect($about['fortress_default_features'])->not->toContain('account-events');
+    expect($about['pruning'])->toBe('scheduled daily');
+});

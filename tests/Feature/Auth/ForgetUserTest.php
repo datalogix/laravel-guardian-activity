@@ -2,69 +2,36 @@
 
 namespace Datalogix\GuardianActivity\Tests\Feature\Auth;
 
-use Datalogix\Guardian\Enums\AccountEvent;
 use Datalogix\Guardian\Fortress;
 use Datalogix\Guardian\Guardian;
 use Datalogix\GuardianActivity\ActivityPlugin;
-use Datalogix\GuardianActivity\Tests\TestCase;
-use Illuminate\Support\Facades\DB;
+use Datalogix\GuardianActivity\Tests\Concerns\ForgetsActivity;
 
-class ForgetUserTest extends TestCase
-{
-    protected function fortresses(): array
-    {
-        return [Fortress::make()->basic()->plugin(ActivityPlugin::make())];
-    }
+use function Orchestra\Testbench\Pest\defineEnvironment;
 
-    protected function getEnvironmentSetUp($app): void
-    {
-        parent::getEnvironmentSetUp($app);
+uses(ForgetsActivity::class);
 
-        if ($this->name() === 'test_the_config_turns_it_off') {
-            $app['config']->set('guardian.forget_deleted_users', false);
-        }
-    }
+defineEnvironment(function () {
+    $this->withFortresses(fn (): array => [Fortress::make()->basic()->plugin(ActivityPlugin::make())]);
+});
 
-    protected function keptAbout($user): void
-    {
-        Guardian::recordAccountEvent($user, AccountEvent::LoginSucceeded);
-    }
+test('forget user deletes the activity of the user only', function () {
+    $user = $this->createUser();
+    $other = $this->createUser();
+    $this->keptAbout($user);
+    $this->keptAbout($other);
 
-    protected function rowsOf($user): int
-    {
-        return DB::table(config('guardian-activity.table'))->where('authenticatable_id', (string) $user->getKey())->count();
-    }
+    Guardian::forgetUser($user);
 
-    public function test_forget_user_deletes_the_activity_of_the_user_only(): void
-    {
-        $user = $this->createUser();
-        $other = $this->createUser();
-        $this->keptAbout($user);
-        $this->keptAbout($other);
+    expect($this->rowsOf($user))->toBe(0);
+    expect($this->rowsOf($other))->toBe(1);
+});
 
-        Guardian::forgetUser($user);
+test('deleting the user forgets its activity', function () {
+    $user = $this->createUser();
+    $this->keptAbout($user);
 
-        $this->assertSame(0, $this->rowsOf($user));
-        $this->assertSame(1, $this->rowsOf($other));
-    }
+    $user->delete();
 
-    public function test_deleting_the_user_forgets_its_activity(): void
-    {
-        $user = $this->createUser();
-        $this->keptAbout($user);
-
-        $user->delete();
-
-        $this->assertSame(0, $this->rowsOf($user));
-    }
-
-    public function test_the_config_turns_it_off(): void
-    {
-        $user = $this->createUser();
-        $this->keptAbout($user);
-
-        $user->delete();
-
-        $this->assertSame(1, $this->rowsOf($user));
-    }
-}
+    expect($this->rowsOf($user))->toBe(0);
+});

@@ -4,74 +4,65 @@ namespace Datalogix\GuardianActivity\Tests\Feature;
 
 use Datalogix\Guardian\Fortress;
 use Datalogix\Guardian\Guardian;
-use Datalogix\Guardian\Support\PostAuthenticationFlow;
+use Datalogix\Guardian\Support\Flow\LoginAttempt;
+use Datalogix\Guardian\Support\Flow\PostAuthenticationFlow;
+use Datalogix\Guardian\Testing\Fixtures\Enums\PlanAccountEvent;
 use Datalogix\GuardianActivity\ActivityPlugin;
 use Datalogix\GuardianActivity\Support\Auth\ActivityLog;
-use Datalogix\GuardianActivity\Tests\TestCase;
-use Datalogix\GuardianPluginKit\Testing\Fixtures\Enums\PlanAccountEvent;
 use Illuminate\Support\Facades\Notification;
 use ValueError;
 
-class EventTypesTest extends TestCase
-{
-    protected function fortresses(): array
-    {
-        return [Fortress::make()->basic()->plugin(ActivityPlugin::make())];
-    }
+use function Orchestra\Testbench\Pest\defineEnvironment;
 
-    public function test_an_event_of_a_plugin_is_kept_and_listed(): void
-    {
-        Guardian::registerAccountEvents(PlanAccountEvent::class);
-        $user = $this->createUser();
+defineEnvironment(function () {
+    $this->withFortresses(fn (): array => [Fortress::make()->basic()->plugin(ActivityPlugin::make())]);
+});
 
-        Guardian::getDefaultFortress()->recordAccountEvent($user, PlanAccountEvent::PlanChanged, ['plan' => 'pro']);
+test('an event of a plugin is kept and listed', function () {
+    Guardian::registerAccountEvents(PlanAccountEvent::class);
+    $user = $this->createUser();
 
-        $this->assertSame('Plan changed to pro', app(ActivityLog::class)->list($user)[0]['description']);
-    }
+    Guardian::getDefaultFortress()->recordAccountEvent($user, PlanAccountEvent::PlanChanged, ['plan' => 'pro']);
 
-    public function test_the_recommended_events_of_a_plugin_are_kept_by_default(): void
-    {
-        Guardian::registerAccountEvents(PlanAccountEvent::class);
-        $fortress = Guardian::getDefaultFortress();
+    expect(app(ActivityLog::class)->list($user)[0]['description'])->toBe('Plan changed to pro');
+});
 
-        $this->assertTrue(ActivityPlugin::keepsFor($fortress, PlanAccountEvent::PlanChanged));
-        $this->assertFalse(ActivityPlugin::keepsFor($fortress, PlanAccountEvent::PaymentFailed));
-    }
+test('the recommended events of a plugin are kept by default', function () {
+    Guardian::registerAccountEvents(PlanAccountEvent::class);
+    $fortress = Guardian::getDefaultFortress();
 
-    public function test_events_of_a_plugin_are_chosen_by_value(): void
-    {
-        Guardian::registerAccountEvents(PlanAccountEvent::class);
-        $fortress = Fortress::make()->id('app')->plugin(ActivityPlugin::make(only: ['payment_failed']));
+    expect(ActivityPlugin::keepsFor($fortress, PlanAccountEvent::PlanChanged))->toBeTrue();
+    expect(ActivityPlugin::keepsFor($fortress, PlanAccountEvent::PaymentFailed))->toBeFalse();
+});
 
-        $this->assertTrue(ActivityPlugin::keepsFor($fortress, PlanAccountEvent::PaymentFailed));
-        $this->assertFalse(ActivityPlugin::keepsFor($fortress, PlanAccountEvent::PlanChanged));
-    }
+test('events of a plugin are chosen by value', function () {
+    Guardian::registerAccountEvents(PlanAccountEvent::class);
+    $fortress = Fortress::make()->id('app')->plugin(ActivityPlugin::make(only: ['payment_failed']));
 
-    public function test_an_unknown_value_fails(): void
-    {
-        $this->expectException(ValueError::class);
+    expect(ActivityPlugin::keepsFor($fortress, PlanAccountEvent::PaymentFailed))->toBeTrue();
+    expect(ActivityPlugin::keepsFor($fortress, PlanAccountEvent::PlanChanged))->toBeFalse();
+});
 
-        Fortress::make()->id('app')->plugin(ActivityPlugin::make(only: ['plan_changed']));
-    }
+test('an unknown value fails', function () {
+    expect(fn () => Fortress::make()->id('app')->plugin(ActivityPlugin::make(only: ['plan_changed'])))
+        ->toThrow(ValueError::class);
+});
 
-    public function test_a_security_event_of_a_plugin_is_kept_once(): void
-    {
-        Notification::fake();
-        Guardian::registerAccountEvents(PlanAccountEvent::class);
-        $user = $this->createUser();
+test('a security event of a plugin is kept once', function () {
+    Notification::fake();
+    Guardian::registerAccountEvents(PlanAccountEvent::class);
+    $user = $this->createUser();
 
-        Guardian::getDefaultFortress()->recordAccountEvent($user, PlanAccountEvent::PlanChanged, ['plan' => 'pro']);
+    Guardian::getDefaultFortress()->recordAccountEvent($user, PlanAccountEvent::PlanChanged, ['plan' => 'pro']);
 
-        $this->assertSame(['plan_changed'], array_column(app(ActivityLog::class)->list($user), 'type'));
-    }
+    expect(array_column(app(ActivityLog::class)->list($user), 'type'))->toBe(['plan_changed']);
+});
 
-    public function test_the_details_of_a_sign_in_are_listed_with_it(): void
-    {
-        $user = $this->createUser();
-        Guardian::registerSignInMethod('passkey', fn (array $details) => "Signed in with the passkey {$details['passkey']}");
+test('the details of a login are listed with it', function () {
+    $user = $this->createUser();
+    Guardian::registerLoginMethod('passkey', fn (array $details) => "Logged in with the passkey {$details['passkey']}");
 
-        app(PostAuthenticationFlow::class)->handle($user, false, 'passkey', details: ['passkey' => 'Laptop']);
+    app(PostAuthenticationFlow::class)->handle(new LoginAttempt($user, false, 'passkey', details: ['passkey' => 'Laptop']));
 
-        $this->assertStringStartsWith('Signed in with the passkey Laptop', app(ActivityLog::class)->list($user, null)[0]['description']);
-    }
-}
+    expect(app(ActivityLog::class)->list($user, null)[0]['description'])->toStartWith('Logged in with the passkey Laptop');
+});

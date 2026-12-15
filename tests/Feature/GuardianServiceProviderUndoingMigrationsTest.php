@@ -3,34 +3,20 @@
 namespace Datalogix\GuardianActivity\Tests\Feature;
 
 use Datalogix\Guardian\Fortress;
-use Datalogix\GuardianActivity\Tests\TestCase;
 
-class GuardianServiceProviderUndoingMigrationsTest extends TestCase
-{
-    protected array $argv = [];
+use function Orchestra\Testbench\Pest\defineEnvironment;
 
-    protected function fortresses(): array
-    {
-        return [Fortress::make()->basic()];
-    }
+defineEnvironment(function () {
+    $this->argv = $_SERVER['argv'];
+    $_SERVER['argv'] = ['artisan', 'migrate:rollback'];
 
-    protected function getEnvironmentSetUp($app): void
-    {
-        parent::getEnvironmentSetUp($app);
+    $this->withFortresses(fn (): array => [Fortress::make()->basic()]);
+});
 
-        $this->argv = $_SERVER['argv'];
-        $_SERVER['argv'] = ['artisan', 'migrate:rollback'];
-    }
+afterEach(function () {
+    $_SERVER['argv'] = $this->argv;
+});
 
-    protected function tearDown(): void
-    {
-        $_SERVER['argv'] = $this->argv;
-
-        parent::tearDown();
-    }
-
-    public function test_rolling_back_finds_the_migration_once_no_fortress_uses_the_plugin(): void
-    {
-        $this->assertStringContainsString('create_account_events_table', implode('|', $this->app->make('migrator')->paths()));
-    }
-}
+test('rolling back finds the migration once no fortress uses the plugin', function () {
+    expect(implode('|', $this->loadedMigrations()))->toContain('create_account_events_table');
+});

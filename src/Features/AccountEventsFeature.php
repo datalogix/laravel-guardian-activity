@@ -6,11 +6,6 @@ use Datalogix\Guardian\Features\Feature;
 
 class AccountEventsFeature extends Feature
 {
-    protected function defaultRouteAction()
-    {
-        return $this->resolveComponent('account-events');
-    }
-
     protected function defaultRouteSlug(): string
     {
         return 'account/activity';
@@ -31,18 +26,18 @@ class AccountEventsFeature extends Feature
         return false;
     }
 
-    public function usesSignedInLayout(): bool
+    public function usesAuthenticatedLayout(): bool
     {
         return true;
     }
 
-    protected function pageName(): string
+    protected function page(): string
     {
         return 'account-events';
     }
 
     public function registerRoutes(): void
     {
-        $this->registerPageRoute($this->getRouteSlug(), $this->fortress->getAuthenticatedRouteMiddleware());
+        $this->registerPageRoute($this->getRouteSlug(), $this->fortress->getAuthenticatedMiddleware());
     }
 }

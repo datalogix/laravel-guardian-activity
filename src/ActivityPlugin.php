@@ -4,19 +4,18 @@ namespace Datalogix\GuardianActivity;
 
 use BackedEnum;
 use Closure;
+use Datalogix\Guardian\AbstractPlugin;
 use Datalogix\Guardian\Contracts\AccountEventType;
-use Datalogix\Guardian\Enums\AccountEvent;
 use Datalogix\Guardian\Enums\Framework;
 use Datalogix\Guardian\Fortress;
 use Datalogix\Guardian\Guardian;
-use Datalogix\Guardian\Support\EventTypes;
+use Datalogix\Guardian\Support\Registries\EventTypes;
+use Datalogix\GuardianActivity\Enums\IpAddressMode;
+use Datalogix\GuardianActivity\Exceptions\ActivityConfigurationException;
 use Datalogix\GuardianActivity\Features\AccountEventsFeature;
 use Datalogix\GuardianActivity\Framework\Inertia\Controllers\AccountEventsController;
 use Datalogix\GuardianActivity\Framework\Livewire\Pages\AccountEvents;
 use Datalogix\GuardianActivity\Support\Prunables\AccountEventsPrunable;
-use Datalogix\GuardianPluginKit\AbstractPlugin;
-use Datalogix\GuardianPluginKit\Enums\DeviceAccountEvent;
-use Datalogix\GuardianPluginKit\Support\KnownDevices;
 
 /**
  * Keeps what happens to the accounts of a fortress, and lists it to each user on a page: one instance each,
@@ -24,13 +23,6 @@ use Datalogix\GuardianPluginKit\Support\KnownDevices;
  */
 class ActivityPlugin extends AbstractPlugin
 {
-    protected Fortress $fortress;
-
-    /**
-     * @var array<string, mixed>
-     */
-    protected array $options;
-
     /**
      * @var array<int, AccountEventType>|null
      */
@@ -41,28 +33,11 @@ class ActivityPlugin extends AbstractPlugin
      */
     protected ?array $except = null;
 
-    /**
-     * Takes what `configure()` takes.
-     */
-    public function __construct(
-        string|Closure|array|false|null $routeAction = null,
-        ?string $routeSlug = null,
-        ?string $routeName = null,
-        BackedEnum|string|null $layout = null,
-        ?array $only = null,
-        ?array $except = null,
-    ) {
-        $this->options = array_filter(get_defined_vars(), fn ($value) => $value !== null);
-    }
+    protected IpAddressMode|false $ipAddress = IpAddressMode::Full;
 
     public function getId(): string
     {
         return 'activity';
-    }
-
-    public static function for(Fortress $fortress): static
-    {
-        return $fortress->getPlugin(static::class);
     }
 
     /**
@@ -70,62 +45,80 @@ class ActivityPlugin extends AbstractPlugin
      */
     public static function keepsFor(Fortress $fortress, AccountEventType $event): bool
     {
-        return $fortress->hasPlugin(static::class) && static::for($fortress)->keeps($event);
+        return static::enabledFor($fortress) && static::for($fortress)->keeps($event);
     }
 
-    public function register(Fortress $fortress): void
+    protected function setUp(Fortress $fortress): void
     {
-        $this->fortress = $fortress;
-
         Guardian::registerPages(Framework::Livewire, ['account-events' => AccountEvents::class]);
         Guardian::registerPages(Framework::Inertia, ['account-events' => AccountEventsController::class]);
 
         $fortress->feature(AccountEventsFeature::class);
 
-        // The page is on with the plugin: `routeAction: false` keeps the activity without it.
+        // The page is on with the plugin: `accountEvents: false` keeps the activity without it.
         $this->getAccountEventsFeature()->configure();
-        $this->configure(...$this->options);
 
         $fortress
-            ->signedInPage('account-events', 'Account activity', order: 60)
-            ->migration(dirname(__DIR__).'/database/migrations/2026_01_01_000006_create_account_events_table.php')
+            ->authenticatedPage('account-events', 'Account activity', order: 60)
+            ->migration(dirname(__DIR__).'/database/migrations/2026_01_01_000200_create_account_events_table.php')
             ->prunable('account-events', AccountEventsPrunable::class);
+    }
 
-        // A sign-in tells whether it came from a new device.
-        KnownDevices::trackWhen($fortress, 'activity', fn () => $this->keeps(DeviceAccountEvent::NewDevice) || $this->keeps(AccountEvent::LoginSucceeded));
+    /**
+     * The logins from a new device are recorded only by the devices plugin, which may not be installed.
+     */
+    public function validate(Fortress $fortress): void
+    {
+        $newDevice = app(EventTypes::class)->getAccountEvent('logged_in_from_new_device');
+
+        if ($newDevice instanceof AccountEventType && $this->keeps($newDevice) && ! $fortress->hasPlugin('devices')) {
+            throw ActivityConfigurationException::newDevicesWithoutTracking($fortress->getId());
+        }
     }
 
     /**
      * Only what is passed changes: calling it again keeps the rest. `only` and `except` take the place of
      * those of `guardian-activity`; without either, the recommended events are kept.
      *
+     * @param  string|Closure|array<int, string>|false|null  $accountEventsRouteAction
+     * @param  list<string>|null  $accountEventsAliases
      * @param  array<int, AccountEventType|string>|null  $only
      * @param  array<int, AccountEventType|string>|null  $except
      */
     public function configure(
-        string|Closure|array|false|null $routeAction = null,
-        ?string $routeSlug = null,
-        ?string $routeName = null,
-        BackedEnum|string|null $layout = null,
+        ?bool $accountEvents = null,
+        string|Closure|array|false|null $accountEventsRouteAction = null,
+        ?string $accountEventsRouteSlug = null,
+        ?string $accountEventsRouteName = null,
+        BackedEnum|string|null $accountEventsLayout = null,
+        ?array $accountEventsAliases = null,
         ?array $only = null,
         ?array $except = null,
+        IpAddressMode|string|false|null $ipAddress = null,
     ): static {
-        if (array_filter([$routeAction, $routeSlug, $routeName, $layout], fn ($option) => $option !== null) !== []) {
-            $this->getAccountEventsFeature()->configure($routeAction, $routeSlug, $routeName, null, null, $layout);
-        }
+        $this->configureFeature($this->getAccountEventsFeature(), $accountEvents, $accountEventsRouteAction, $accountEventsRouteSlug, $accountEventsRouteName, layout: $accountEventsLayout, aliases: $accountEventsAliases);
 
         $this->only = $only === null ? $this->only : $this->toAccountEvents($only);
         $this->except = $except === null ? $this->except : $this->toAccountEvents($except);
+        $this->ipAddress = match (true) {
+            is_string($ipAddress) => IpAddressMode::tryFrom($ipAddress) ?? throw ActivityConfigurationException::unknownIpAddressMode($this->fortress->getId(), $ipAddress),
+            default => $ipAddress ?? $this->ipAddress,
+        };
 
         return $this;
     }
 
     public function keeps(AccountEventType $event): bool
     {
-        $only = $this->only ?? $this->configured('only') ?? array_values(array_filter(app(EventTypes::class)->accountEvents(), fn (AccountEventType $event) => $event->isKeptByDefault()));
+        $only = $this->only ?? $this->configured('only') ?? array_values(array_filter(app(EventTypes::class)->accountEvents(), fn (AccountEventType $event): bool => $event->isKeptByDefault()));
         $except = $this->except ?? $this->configured('except') ?? [];
 
         return in_array($event, $only, true) && ! in_array($event, $except, true);
+    }
+
+    public function getIpAddress(): IpAddressMode|false
+    {
+        return $this->ipAddress;
     }
 
     /**
@@ -147,18 +140,24 @@ class ActivityPlugin extends AbstractPlugin
         return array_map(fn (AccountEventType|string $event) => app(EventTypes::class)->accountEventFrom($event), array_values($events));
     }
 
-    public function getFortress(): Fortress
-    {
-        return $this->fortress;
-    }
-
     public function getAccountEventsFeature(): AccountEventsFeature
     {
         return $this->fortress->getFeature(AccountEventsFeature::class);
     }
 
-    public function accountEventsUrl(): ?string
+    public function getAccountEventsUrl(): ?string
     {
         return $this->getAccountEventsFeature()->getUrl();
+    }
+
+    /**
+     * Of the page that changes the password of a logged-in user, when a plugin gives the fortress one: found
+     * by its page name, so no plugin is required for it.
+     */
+    public function getUpdatePasswordUrl(): ?string
+    {
+        $feature = $this->fortress->findFeatureByPage('update-password');
+
+        return $feature?->isEnabled() ? $feature->getUrl() : null;
     }
 }

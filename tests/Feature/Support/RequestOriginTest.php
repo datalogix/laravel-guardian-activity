@@ -5,29 +5,25 @@ namespace Datalogix\GuardianActivity\Tests\Feature\Support;
 use Datalogix\Guardian\Enums\AccountEvent;
 use Datalogix\Guardian\Fortress;
 use Datalogix\Guardian\Guardian;
-use Datalogix\Guardian\Support\RequestOrigin;
+use Datalogix\Guardian\Support\Requests\RequestOrigin;
 use Datalogix\GuardianActivity\ActivityPlugin;
 use Datalogix\GuardianActivity\Support\Auth\ActivityLog;
-use Datalogix\GuardianActivity\Tests\TestCase;
 use Illuminate\Support\Facades\Notification;
 
-class RequestOriginTest extends TestCase
-{
-    protected function fortresses(): array
-    {
-        return [Fortress::make()->basic()->plugin(ActivityPlugin::make())];
-    }
+use function Orchestra\Testbench\Pest\defineEnvironment;
 
-    public function test_the_console_keeps_no_ip_address_or_device(): void
-    {
-        Notification::fake();
-        RequestOrigin::markAsConsole($this->app['request']);
-        $user = $this->createUser();
+defineEnvironment(function () {
+    $this->withFortresses(fn (): array => [Fortress::make()->basic()->plugin(ActivityPlugin::make())]);
+});
 
-        Guardian::recordAccountEvent($user, AccountEvent::PasswordChanged);
+test('the console keeps no ip address or device', function () {
+    Notification::fake();
+    RequestOrigin::markAsConsole($this->app['request']);
+    $user = $this->createUser();
 
-        $event = app(ActivityLog::class)->list($user)[0];
-        $this->assertNull($event['ip_address']);
-        $this->assertNull($event['device']);
-    }
-}
+    Guardian::recordAccountEvent($user, AccountEvent::PasswordChanged);
+
+    $event = app(ActivityLog::class)->list($user)[0];
+    expect($event['ip_address'])->toBeNull();
+    expect($event['device'])->toBeNull();
+});

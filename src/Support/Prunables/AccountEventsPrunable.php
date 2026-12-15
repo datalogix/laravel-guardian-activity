@@ -9,10 +9,10 @@ class AccountEventsPrunable implements Prunable
 {
     public function prune(array $fortresses, ?int $days = null): int
     {
-        return app(ActivityLog::class)->prune($days ?? (int) (config('guardian-activity.prune_days') ?? 90));
+        return app(ActivityLog::class)->prune($days ?? (int) (config('guardian-activity.prune.account_events_days') ?? 90));
     }
 
-    public function describe(int $count): string
+    public function describeCount(int $count): string
     {
         return "{$count} account event(s)";
     }

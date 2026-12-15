@@ -2,7 +2,10 @@
     "Unknown IP": "IP desconhecido",
     "Unknown device": "Dispositivo desconhecido",
     "Account activity": "Atividade da conta",
-    "What happened to your account. If you don't recognize something, change your password.": "O que aconteceu na sua conta. Se não reconhecer algo, troque sua senha.",
+    "What happened to your account.": "O que aconteceu na sua conta.",
     "Nothing happened to your account yet.": "Nada aconteceu na sua conta ainda.",
-    "new device": "dispositivo novo"
+    "new device": "dispositivo novo",
+    "Load more": "Carregar mais",
+    "Don't recognize something?": "Não reconhece algo?",
+    "Change your password": "Troque sua senha"
 }

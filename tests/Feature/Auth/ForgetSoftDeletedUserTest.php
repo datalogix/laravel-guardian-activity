@@ -5,75 +5,61 @@ namespace Datalogix\GuardianActivity\Tests\Feature\Auth;
 use Datalogix\Guardian\Enums\AccountEvent;
 use Datalogix\Guardian\Fortress;
 use Datalogix\Guardian\Guardian;
+use Datalogix\Guardian\Testing\Fixtures\SoftDeletingUser;
 use Datalogix\GuardianActivity\ActivityPlugin;
-use Datalogix\GuardianActivity\Tests\TestCase;
-use Datalogix\GuardianPluginKit\Testing\Fixtures\SoftDeletingUser;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
 
-class ForgetSoftDeletedUserTest extends TestCase
+use function Orchestra\Testbench\Pest\defineEnvironment;
+
+defineEnvironment(function ($app) {
+    $app['config']->set('auth.providers.users.model', SoftDeletingUser::class);
+
+    $this->withFortresses(fn (): array => [Fortress::make()->basic()->plugin(ActivityPlugin::make())]);
+});
+
+beforeEach(function () {
+    Schema::table('users', fn (Blueprint $table) => $table->softDeletes());
+});
+
+function softDeletingUserWithActivity(): SoftDeletingUser
 {
-    protected function fortresses(): array
-    {
-        return [Fortress::make()->basic()->plugin(ActivityPlugin::make())];
-    }
+    $user = SoftDeletingUser::create(['name' => 'Jane', 'email' => 'jane@example.com', 'password' => Hash::make('secret')]);
 
-    protected function getEnvironmentSetUp($app): void
-    {
-        parent::getEnvironmentSetUp($app);
+    Guardian::recordAccountEvent($user, AccountEvent::LoggedIn);
 
-        $app['config']->set('auth.providers.users.model', SoftDeletingUser::class);
-    }
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-
-        Schema::table('users', fn (Blueprint $table) => $table->softDeletes());
-    }
-
-    protected function userWithActivity(): SoftDeletingUser
-    {
-        $user = SoftDeletingUser::create(['name' => 'Jane', 'email' => 'jane@example.com', 'password' => Hash::make('secret')]);
-
-        Guardian::recordAccountEvent($user, AccountEvent::LoginSucceeded);
-
-        return $user;
-    }
-
-    protected function rows(): int
-    {
-        return DB::table(config('guardian-activity.table'))->count();
-    }
-
-    public function test_a_soft_deleted_user_keeps_its_activity(): void
-    {
-        $user = $this->userWithActivity();
-
-        $user->delete();
-
-        $this->assertSame(1, $this->rows());
-    }
-
-    public function test_a_force_deleted_user_loses_its_activity(): void
-    {
-        $user = $this->userWithActivity();
-
-        $user->forceDelete();
-
-        $this->assertSame(0, $this->rows());
-    }
-
-    public function test_a_deletion_rolled_back_keeps_its_activity(): void
-    {
-        $user = $this->userWithActivity();
-
-        DB::beginTransaction();
-        $user->forceDelete();
-        DB::rollBack();
-
-        $this->assertSame(1, $this->rows());
-    }
+    return $user;
 }
+
+function keptRows(): int
+{
+    return DB::table(config('guardian-activity.tables.account_events'))->count();
+}
+
+test('a soft deleted user keeps its activity', function () {
+    $user = softDeletingUserWithActivity();
+
+    $user->delete();
+
+    expect(keptRows())->toBe(1);
+});
+
+test('a force deleted user loses its activity', function () {
+    $user = softDeletingUserWithActivity();
+
+    $user->forceDelete();
+
+    expect(keptRows())->toBe(0);
+});
+
+test('a deletion rolled back keeps its activity', function () {
+    $user = softDeletingUserWithActivity();
+
+    DB::beginTransaction();
+    $user->forceDelete();
+    DB::rollBack();
+
+    expect(keptRows())->toBe(1);
+});
