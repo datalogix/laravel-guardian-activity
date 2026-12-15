@@ -6,7 +6,7 @@
 composer require datalogix/laravel-guardian-activity
 ```
 
-Installation, options and pages: **[docs](docs/activity.md)**
+Documentation: **[docs](docs/activity.md)**
 
 ## Testing
 
