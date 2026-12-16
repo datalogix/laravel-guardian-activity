@@ -10,8 +10,10 @@ use Datalogix\GuardianActivity\ActivityPlugin;
 use Datalogix\GuardianActivity\Framework\Livewire\Pages\AccountEvents;
 use Datalogix\GuardianActivity\Support\Auth\ActivityLog;
 use Illuminate\Auth\GenericUser;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Schema;
+use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Livewire;
 
 use function Orchestra\Testbench\Pest\defineEnvironment;
@@ -96,6 +98,37 @@ test('events kept after the page opened are shown with the older ones', function
     Guardian::recordAccountEvent($user, AccountEvent::PasswordChanged);
 
     $component->call('loadMore')->assertViewHas('events', fn (array $events) => count($events) === 52);
+})->group('livewire');
+
+test('the oldest event shown cannot be sent by the browser', function () {
+    // It would load the whole log on every render.
+    $this->actingAs(userWithEvents(1));
+
+    expect(fn () => Livewire::test(AccountEvents::class)->set('since', 1))->toThrow(CannotUpdateLockedPropertyException::class);
+})->group('livewire');
+
+test('loading more stops at the most events the page shows', function () {
+    $user = userWithEvents(1);
+    $row = (array) DB::table('guardian_account_events')->first();
+    unset($row['id']);
+
+    // Copies of it, inserted at once: recording each would take long.
+    foreach (array_chunk(array_fill(0, AccountEvents::MAX_EVENTS + 50, $row), 100) as $rows) {
+        DB::table('guardian_account_events')->insert($rows);
+    }
+
+    $this->actingAs($user);
+    $component = Livewire::test(AccountEvents::class);
+
+    for ($loaded = 50; $loaded < AccountEvents::MAX_EVENTS; $loaded += 50) {
+        $component->call('loadMore');
+    }
+
+    $component
+        ->assertViewHas('events', fn (array $events) => count($events) === AccountEvents::MAX_EVENTS)
+        ->assertViewHas('next')
+        ->call('loadMore')
+        ->assertViewHas('events', fn (array $events) => count($events) === AccountEvents::MAX_EVENTS);
 })->group('livewire');
 
 test('without its table nothing is listed or pruned', function () {

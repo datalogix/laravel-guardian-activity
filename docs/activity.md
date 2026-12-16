@@ -75,6 +75,8 @@ The page also takes the options starting with `accountEvents`: see [the options 
 
 The page lists the activity of the user, and is listed in the [pages of a logged-in user](https://github.com/datalogix/laravel-guardian/blob/main/docs/users.md#pages-of-a-logged-in-user). It links to the password update page of the [account plugin](https://github.com/datalogix/laravel-guardian-account/blob/main/docs/account.md), when the fortress has it. Its Livewire component is `AccountEvents`, and its Inertia page `Guardian/AccountEvents`.
 
+Each request loads 50 events at most. The Livewire component renders all it loaded each time, so it stops loading more at `AccountEvents::MAX_EVENTS` (500); the Inertia page adds each page to those shown in the browser.
+
 ## Configuration
 
 | Key                         | Default                   |                                                  |
