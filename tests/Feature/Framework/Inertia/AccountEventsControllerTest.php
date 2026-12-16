@@ -56,6 +56,21 @@ test('the next page is merged into the events shown', function () {
     expect($second->json('props.events.0.id'))->toBeLessThan($next);
 });
 
+test('any before from the query string loads one page at most', function () {
+    Notification::fake();
+    $user = $this->createUser();
+
+    for ($i = 0; $i < 51; $i++) {
+        Guardian::recordAccountEvent($user, AccountEvent::PasswordChanged);
+    }
+
+    $this->actingAs($user);
+
+    foreach ([PHP_INT_MAX, 0, -1, 'all'] as $before) {
+        expect($this->inertiaGet('/account/activity?before='.$before)->json('props.events'))->toHaveCount(50);
+    }
+});
+
 test('without a page to change the password there is no link', function () {
     $this->actingAs($this->createUser());
 
